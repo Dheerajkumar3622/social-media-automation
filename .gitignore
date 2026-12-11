@@ -1,0 +1,19 @@
+# Environment & secrets
+.env
+*.env
+.env.*
+service_account.json
+client_secret.json
+
+# Generated media & temp files
+output.mp4
+*.mp4
+*.mp3
+*.wav
+*.ass
+temp_assets/
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
