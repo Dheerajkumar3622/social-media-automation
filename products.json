@@ -1,0 +1,28 @@
+[
+  {
+    "Product_Name": "Smart AMOLED Calling Watch Pro",
+    "Category": "Wearables",
+    "Price": "1499",
+    "Affiliate_Link": "https://www.amazon.in/dp/B0EXAMPLE1?tag=dheerajkum096-21",
+    "Image_URLs": [
+      "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f4/Huawei_Smartwatch_Fit_2.jpg/1280px-Huawei_Smartwatch_Fit_2.jpg",
+      "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4e/Huawei_Smartwatch_%28Band_4%29.jpg/1280px-Huawei_Smartwatch_%28Band_4%29.jpg",
+      "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4c/Black_Olio_Brown_Leather_Strap_Front.jpg/1280px-Black_Olio_Brown_Leather_Strap_Front.jpg",
+      "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/91/Android_Wear_Smartwatch-_LG_G_Watch_%2815051419582%29.jpg/1280px-Android_Wear_Smartwatch-_LG_G_Watch_%2815051419582%29.jpg"
+    ],
+    "Status": "Pending"
+  },
+  {
+    "Product_Name": "Waterproof Portable Bass Bluetooth Speaker",
+    "Category": "Audio Gadgets",
+    "Price": "999",
+    "Affiliate_Link": "https://www.amazon.in/dp/B0EXAMPLE2?tag=dheerajkum096-21",
+    "Image_URLs": [
+      "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/91/JBL_GO2_Bluetooth_speaker%2C_waterproof%2C_side_with_operating_knobs.jpg/1280px-JBL_GO2_Bluetooth_speaker%2C_waterproof%2C_side_with_operating_knobs.jpg",
+      "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/67/JBL_Flip_3_bluetooth_speaker_%28DSCF2653%29.jpg/1280px-JBL_Flip_3_bluetooth_speaker_%28DSCF2653%29.jpg",
+      "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b0/Bluetooth_speaker_JBL_Xtreme_from_side_showing_one_of_the_bass_speakers.jpg/1280px-Bluetooth_speaker_JBL_Xtreme_from_side_showing_one_of_the_bass_speakers.jpg",
+      "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e1/Bluetooth_speaker_NBY-18_P8041745.jpg/1280px-Bluetooth_speaker_NBY-18_P8041745.jpg"
+    ],
+    "Status": "Pending"
+  }
+]
