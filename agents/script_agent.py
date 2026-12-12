@@ -11,6 +11,9 @@ Category: {category}
 Price: ₹{price}
 Trending Angle: {trending_angle}
 Best Performing Hook Style: {hook_style}
+Research Hook Ideas: {research_hooks}
+Buyer Pain Points: {pain_points}
+Self-Improvement Directives: {active_learnings}
 {feedback_block}
 
 25-30 second ka ek viral Hinglish Reel/Short script likho jo 4 human psychology triggers use kare:
@@ -57,6 +60,9 @@ def generate_psychology_script(
         price=product["Price"],
         trending_angle=trend_info.get("trending_angle", "Smart everyday upgrade"),
         hook_style=insights.get("best_hook_style", "Pain-point pattern interrupt"),
+        research_hooks=insights.get("research_hooks", [])[:2],
+        pain_points=insights.get("pain_points", [])[:2],
+        active_learnings=insights.get("active_learnings", [])[:3],
         feedback_block=feedback_block,
     )
 

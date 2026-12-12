@@ -1,7 +1,8 @@
-"""Agent 5: Cinematic 1080x1920 video engine (Edge-TTS + Pillow + FFmpeg)."""
+"""Agent 5: Studio Pro 1080x1920 Video Engine (Edge-TTS + Pillow HUD + FFmpeg + Optional AI Hooks)."""
 
 import asyncio
 import math
+import os
 import random
 import re
 import struct
@@ -12,7 +13,7 @@ from typing import Any
 
 import edge_tts
 import requests
-from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
 from agents.utils import get_ffmpeg_exe, retry_call
 
@@ -26,6 +27,20 @@ USER_AGENT = (
 )
 
 
+def _load_bold_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    """Locate a crisp bold TrueType font across Windows and Ubuntu runners."""
+    candidates = [
+        "C:/Windows/Fonts/arialbd.ttf",
+        "C:/Windows/Fonts/segoeuib.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+    ]
+    for fp in candidates:
+        if Path(fp).exists():
+            return ImageFont.truetype(fp, size=size)
+    return ImageFont.load_default()
+
+
 def parse_image_urls(raw_urls: str | list[str]) -> list[str]:
     """Normalize comma-separated string or list into clean URL list."""
     if isinstance(raw_urls, list):
@@ -34,11 +49,12 @@ def parse_image_urls(raw_urls: str | list[str]) -> list[str]:
 
 
 def prepare_canvas_image(src_path: Path, out_path: Path) -> None:
-    """Build a 1.25x upscaled dark-luxury 9:16 vertical frame for smooth Ken Burns zoompan."""
+    """Build a 1.25x dark-luxury 9:16 studio canvas with warm rim glow & framed product card."""
     canvas_w, canvas_h = int(VIDEO_WIDTH * 1.25), int(VIDEO_HEIGHT * 1.25)
     with Image.open(src_path) as img:
         rgb = img.convert("RGB")
 
+        # Blurred darkened atmospheric background
         bg_scale = max(canvas_w / rgb.width, canvas_h / rgb.height)
         bg = rgb.resize(
             (int(rgb.width * bg_scale), int(rgb.height * bg_scale)),
@@ -47,30 +63,158 @@ def prepare_canvas_image(src_path: Path, out_path: Path) -> None:
         left = (bg.width - canvas_w) // 2
         top = (bg.height - canvas_h) // 2
         bg = bg.crop((left, top, left + canvas_w, top + canvas_h))
-        bg = bg.filter(ImageFilter.GaussianBlur(radius=48))
-        bg = ImageEnhance.Brightness(bg).enhance(0.28)
+        bg = bg.filter(ImageFilter.GaussianBlur(radius=56))
+        bg = ImageEnhance.Brightness(bg).enhance(0.24)
+        bg_rgba = bg.convert("RGBA")
 
-        fg_max_w = int(canvas_w * 0.88)
-        fg_max_h = int(canvas_h * 0.62)
+        # Subtle golden studio rim-light behind the product card
+        fg_max_w = int(canvas_w * 0.86)
+        fg_max_h = int(canvas_h * 0.56)
         fg_scale = min(fg_max_w / rgb.width, fg_max_h / rgb.height)
         fg_w = int(rgb.width * fg_scale)
         fg_h = int(rgb.height * fg_scale)
-        fg = rgb.resize((fg_w, fg_h), Image.Resampling.LANCZOS)
-
-        mask = Image.new("L", (fg_w, fg_h), 0)
-        draw = ImageDraw.Draw(mask)
-        draw.rounded_rectangle([(0, 0), (fg_w - 1, fg_h - 1)], radius=48, fill=255)
+        fg = ImageEnhance.Contrast(rgb.resize((fg_w, fg_h), Image.Resampling.LANCZOS)).enhance(1.06)
 
         pos_x = (canvas_w - fg_w) // 2
-        pos_y = int((canvas_h - fg_h) * 0.42)
-        bg.paste(fg, (pos_x, pos_y), mask)
-        bg.save(out_path, "JPEG", quality=94)
+        pos_y = int((canvas_h - fg_h) * 0.44)
+
+        glow = Image.new("RGBA", (canvas_w, canvas_h), (0, 0, 0, 0))
+        g_draw = ImageDraw.Draw(glow)
+        pad = 24
+        g_draw.rounded_rectangle(
+            [(pos_x - pad, pos_y - pad), (pos_x + fg_w + pad, pos_y + fg_h + pad)],
+            radius=64,
+            fill=(255, 200, 60, 72),
+        )
+        glow = glow.filter(ImageFilter.GaussianBlur(radius=38))
+        bg_rgba = Image.alpha_composite(bg_rgba, glow)
+
+        # Rounded product card + subtle golden rim border
+        mask = Image.new("L", (fg_w, fg_h), 0)
+        ImageDraw.Draw(mask).rounded_rectangle(
+            [(0, 0), (fg_w - 1, fg_h - 1)], radius=48, fill=255
+        )
+        fg_rgba = fg.convert("RGBA")
+        bg_rgba.paste(fg_rgba, (pos_x, pos_y), mask)
+
+        border_layer = Image.new("RGBA", (canvas_w, canvas_h), (0, 0, 0, 0))
+        ImageDraw.Draw(border_layer).rounded_rectangle(
+            [(pos_x, pos_y), (pos_x + fg_w - 1, pos_y + fg_h - 1)],
+            radius=48,
+            outline=(255, 215, 90, 175),
+            width=4,
+        )
+        bg_rgba = Image.alpha_composite(bg_rgba, border_layer)
+        bg_rgba.convert("RGB").save(out_path, "JPEG", quality=94)
 
 
-def download_product_images(urls: list[str], work_dir: Path) -> list[Path]:
-    """Download and prepare vertical canvas images; raise if fewer than 2 succeed."""
+def create_studio_hud_overlay(
+    product: dict[str, Any], hook_badge: str, out_png: Path
+) -> None:
+    """Create a crisp 1080x1920 static RGBA HUD overlay (top title + price badge + CTA)."""
+    hud = Image.new("RGBA", (VIDEO_WIDTH, VIDEO_HEIGHT), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(hud)
+
+    # Top gradient scrim for crisp typography contrast
+    for y in range(0, 320):
+        alpha = int(200 * (1.0 - y / 320.0))
+        draw.line([(0, y), (VIDEO_WIDTH, y)], fill=(8, 10, 16, alpha))
+
+    # Bottom gradient scrim behind captions & CTA
+    for y in range(1520, VIDEO_HEIGHT):
+        alpha = int(210 * ((y - 1520) / 400.0))
+        draw.line([(0, y), (VIDEO_WIDTH, y)], fill=(8, 10, 16, alpha))
+
+    badge_font = _load_bold_font(30)
+    title_font = _load_bold_font(44)
+    price_font = _load_bold_font(42)
+    cta_font = _load_bold_font(30)
+
+    # Top golden hook badge pill
+    badge_text = f"  {hook_badge.strip() or 'TRENDING TECH PICK'}  "
+    bbox = draw.textbbox((0, 0), badge_text, font=badge_font)
+    bw, bh = bbox[2] - bbox[0] + 36, bbox[3] - bbox[1] + 24
+    bx = (VIDEO_WIDTH - bw) // 2
+    by = 86
+    draw.rounded_rectangle([(bx, by), (bx + bw, by + bh)], radius=28, fill=(255, 208, 0, 245))
+    draw.text((bx + 18, by + 10), badge_text, font=badge_font, fill=(15, 15, 18, 255))
+
+    # Product Title centered below badge (truncated neatly if long)
+    title_text = str(product.get("Product_Name", ""))[:36]
+    tb = draw.textbbox((0, 0), title_text, font=title_font)
+    tx = (VIDEO_WIDTH - (tb[2] - tb[0])) // 2
+    ty = by + bh + 24
+    draw.text((tx + 2, ty + 2), title_text, font=title_font, fill=(0, 0, 0, 200))
+    draw.text((tx, ty), title_text, font=title_font, fill=(255, 255, 255, 255))
+
+    # Floating Price Tag Pill above caption zone
+    price_text = f"  ONLY ₹{product.get('Price', '')}  "
+    pb = draw.textbbox((0, 0), price_text, font=price_font)
+    pw, ph = pb[2] - pb[0] + 36, pb[3] - pb[1] + 22
+    px = (VIDEO_WIDTH - pw) // 2
+    py = 1280
+    draw.rounded_rectangle(
+        [(px, py), (px + pw, py + ph)],
+        radius=30,
+        fill=(18, 20, 28, 225),
+        outline=(255, 210, 50, 240),
+        width=3,
+    )
+    draw.text((px + 18, py + 8), price_text, font=price_font, fill=(255, 220, 65, 255))
+
+    # Subtle bottom CTA reminder above progress bar
+    cta_text = "COMMENT 'LINK' FOR DIRECT DM"
+    cb = draw.textbbox((0, 0), cta_text, font=cta_font)
+    cx = (VIDEO_WIDTH - (cb[2] - cb[0])) // 2
+    cy = 1810
+    draw.text((cx + 2, cy + 2), cta_text, font=cta_font, fill=(0, 0, 0, 210))
+    draw.text((cx, cy), cta_text, font=cta_font, fill=(220, 225, 235, 235))
+
+    hud.save(out_png, "PNG")
+
+
+def _try_nano_banana_hero(product: dict[str, Any], out_path: Path) -> bool:
+    """Optional Nano Banana (gemini-2.5-flash-image) hero scene when ENABLE_NANO_BANANA=1."""
+    if os.environ.get("ENABLE_NANO_BANANA", "").strip() != "1":
+        return False
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        return False
+    try:
+        from google import genai
+
+        client = genai.Client(api_key=api_key)
+        prompt = (
+            f"Cinematic commercial studio product showcase background for {product['Product_Name']} "
+            f"({product.get('Category', 'gadget')}), dark moody luxury podium, golden rim lighting, "
+            f"no text, 9:16 vertical"
+        )
+        resp = client.models.generate_content(model="gemini-2.5-flash-image", contents=prompt)
+        parts = resp.candidates[0].content.parts
+        img_bytes = next((p.inline_data.data for p in parts if getattr(p, "inline_data", None)), None)
+        if not img_bytes:
+            return False
+        raw = out_path.with_suffix(".nb.png")
+        raw.write_bytes(img_bytes)
+        prepare_canvas_image(raw, out_path)
+        return True
+    except Exception as exc:
+        print(f"[WARN] Nano Banana optional hero skipped (using studio product photos): {exc}")
+        return False
+
+
+def download_product_images(
+    urls: list[str], work_dir: Path, product: dict[str, Any] | None = None
+) -> list[Path]:
+    """Download and prepare vertical studio canvas images; raise if fewer than 2 succeed."""
     prepared: list[Path] = []
     headers = {"User-Agent": USER_AGENT}
+
+    if product:
+        nb_canvas = work_dir / "scene_nb.jpg"
+        if _try_nano_banana_hero(product, nb_canvas):
+            prepared.append(nb_canvas)
+
     for idx, url in enumerate(urls[:5]):
         raw_path = work_dir / f"raw_{idx}.img"
         canvas_path = work_dir / f"scene_{idx}.jpg"
@@ -92,7 +236,7 @@ def download_product_images(urls: list[str], work_dir: Path) -> list[Path]:
 
     if len(prepared) < 2:
         raise RuntimeError(f"Only {len(prepared)} valid product images downloaded.")
-    return prepared
+    return prepared[:5]
 
 
 async def _synthesize_tts_async(
@@ -210,7 +354,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Caption,DejaVu Sans,74,&H00FFFFFF,&H0000FFFF,&H00000000,&H90000000,-1,0,0,0,100,100,0,0,1,7,3,2,70,70,360,1
+Style: Caption,DejaVu Sans,78,&H00FFFFFF,&H0000FFFF,&H00000000,&HB0000000,-1,0,0,0,100,100,0,0,1,8,4,2,70,70,290,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -227,7 +371,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 clean_w = _escape_ass_text(word["text"].upper())
                 if j == active_idx:
                     parts.append(
-                        r"{\c&H0000FFFF&\fscx112\fscy112}"
+                        r"{\c&H0000FFFF&\fscx114\fscy114}"
                         + clean_w
                         + r"{\c&H00FFFFFF&\fscx100\fscy100}"
                     )
@@ -300,8 +444,10 @@ def produce_cinematic_reel(
     voice: str,
     work_dir: Path,
     output_mp4: Path,
+    product: dict[str, Any] | None = None,
+    hook_badge: str = "TRENDING SMART PICK",
 ) -> float:
-    """Synthesize TTS voiceover, build ASS captions, and render 1080x1920 video."""
+    """Synthesize TTS voiceover, build Studio HUD & ASS captions, and render 1080x1920 video."""
     ffmpeg_exe = get_ffmpeg_exe()
     voice_mp3 = work_dir / "voiceover.mp3"
     word_events, sentence_events = retry_call(
@@ -318,6 +464,13 @@ def produce_cinematic_reel(
     ass_path = work_dir / "captions.ass"
     _write_word_by_word_ass(word_timings, ass_path)
 
+    hud_png = work_dir / "studio_hud.png"
+    create_studio_hud_overlay(
+        product or {"Product_Name": "Featured Gadget", "Price": "999"},
+        hook_badge,
+        hud_png,
+    )
+
     total_duration = voice_duration + 0.6
     n_clips = len(images)
     clip_duration = (total_duration + TRANSITION_SEC * (n_clips - 1)) / n_clips
@@ -329,18 +482,19 @@ def produce_cinematic_reel(
     for idx, img_path in enumerate(images):
         clip_path = work_dir / f"clip_{idx}.mp4"
         if idx % 2 == 0:
-            zoom_expr = "min(zoom+0.0012,1.18)"
+            zoom_expr = "min(zoom+0.0013,1.18)"
             x_expr = "iw/2-(iw/zoom/2)"
             y_expr = "ih/2-(ih/zoom/2)"
         else:
-            zoom_expr = "if(lte(zoom,1.0),1.16,max(1.0,zoom-0.0011))"
+            zoom_expr = "if(lte(zoom,1.0),1.16,max(1.0,zoom-0.0012))"
             x_expr = "iw/2-(iw/zoom/2)+sin(on/45)*18"
             y_expr = "ih/2-(ih/zoom/2)"
 
         vf = (
             f"zoompan=z='{zoom_expr}':x='{x_expr}':y='{y_expr}':"
             f"d={clip_frames}:s={VIDEO_WIDTH}x{VIDEO_HEIGHT}:fps={VIDEO_FPS},"
-            f"eq=contrast=1.06:saturation=1.12,"
+            f"unsharp=5:5:0.7:5:5:0.0,"
+            f"eq=contrast=1.08:saturation=1.15:brightness=0.01,"
             f"vignette=PI/4,format=yuv420p"
         )
         subprocess.run(
@@ -379,9 +533,10 @@ def produce_cinematic_reel(
     cmd: list[str] = [ffmpeg_exe, "-y"]
     for cp in clip_paths:
         cmd.extend(["-i", str(cp)])
-    voice_idx = len(clip_paths)
+    hud_idx = len(clip_paths)
+    voice_idx = hud_idx + 1
     bed_idx = voice_idx + 1
-    cmd.extend(["-i", str(voice_mp3), "-i", str(bed_wav)])
+    cmd.extend(["-i", str(hud_png), "-i", str(voice_mp3), "-i", str(bed_wav)])
 
     custom_bgm_idx = None
     if custom_bgm.exists():
@@ -405,7 +560,13 @@ def produce_cinematic_reel(
         v_label = prev
 
     ass_escaped = ass_path.resolve().as_posix().replace(":", r"\:")
-    filter_parts.append(f"{v_label}ass='{ass_escaped}',format=yuv420p[vout]")
+    # Composite static Studio HUD + burn bold captions + animate golden progress bar
+    filter_parts.append(
+        f"{v_label}[{hud_idx}:v]overlay=0:0,"
+        f"ass='{ass_escaped}',"
+        f"drawbox=x=0:y=1910:w='iw*t/{total_duration:.2f}':h=10:color=0xFFD000@0.95:t=fill,"
+        f"format=yuv420p[vout]"
+    )
 
     if custom_bgm_idx is not None:
         filter_parts.append(
@@ -440,7 +601,7 @@ def produce_cinematic_reel(
             "-preset",
             "veryfast",
             "-crf",
-            "20",
+            "19",
             "-c:a",
             "aac",
             "-ar",

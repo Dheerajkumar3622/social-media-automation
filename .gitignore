@@ -14,6 +14,7 @@ output.mp4
 *.ass
 temp_assets/
 cache/
+memory/
 __pycache__/
 *.pyc
 .pytest_cache/
