@@ -4,14 +4,16 @@
 .env.*
 service_account.json
 client_secret.json
+token.json
 
-# Generated media & temp files
+# Generated media, caches & temp files
 output.mp4
 *.mp4
 *.mp3
 *.wav
 *.ass
 temp_assets/
+cache/
 __pycache__/
 *.pyc
 .pytest_cache/
